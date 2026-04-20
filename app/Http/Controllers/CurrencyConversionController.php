@@ -17,6 +17,7 @@ class CurrencyConversionController extends Controller
 
     public function __construct()
     {
+        // Middleware is already applied in routes/api.php, no need to duplicate
         $this->circuitBreaker = new CircuitBreakerService('exchange_rate_api', 5, 1);
     }
 

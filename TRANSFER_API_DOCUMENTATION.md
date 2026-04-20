@@ -8,7 +8,10 @@ All transfer endpoints require authentication. You must include a valid JWT toke
 
 ```
 Authorization: Bearer {your_token}
+Idempotency-Key: {unique_uuid}
 ```
+
+**Important:** The `Idempotency-Key` header is required to prevent duplicate requests. Use a unique UUID for each transfer request. If you send the same key again, the API will return the cached response from the previous request.
 
 ## Endpoints
 
@@ -23,10 +26,11 @@ Authorization: Bearer {your_token}
 - `toCurrency` (string, required): Target currency code (3 characters, e.g., "IDR")
 - `amount` (float, required): Amount to transfer in source currency
 
-**Request Headers:**
+**Required Request Headers:**
 ```
 Content-Type: application/json
 Authorization: Bearer {your_token}
+Idempotency-Key: {unique_uuid}
 ```
 
 **Optional Request Body (JSON):**
@@ -41,6 +45,7 @@ Authorization: Bearer {your_token}
 curl -X POST "http://localhost:8000/api/transfer/MYR/IDR/100" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..." \
+  -H "Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000" \
   -d '{"notes": "Transfer for family expenses"}'
 ```
 
@@ -50,14 +55,16 @@ curl -X POST "http://localhost:8000/api/transfer/MYR/IDR/100" \
   "success": true,
   "message": "Transfer completed successfully.",
   "data": {
-    "reference": "TRF-6789ABCDEF",
+    "transaction_reference": "550e8400-e29b-41d4-a716-446655440001",
+    "transfer_reference": "TRF-6789ABCDEF",
     "from_currency": "MYR",
     "to_currency": "IDR",
     "from_amount": 100.00,
     "to_amount": 345000.00,
+    "fee": 1.00,
     "exchange_rate": 3450.000000,
     "status": "completed",
-    "created_at": "2026-04-16T09:14:26.000000Z"
+    "created_at": "2026-04-20T09:14:26.000000Z"
   }
 }
 ```
@@ -167,11 +174,26 @@ curl -X POST "http://localhost:8000/api/login" \
 
 # Save the token from the response
 
-# 3. Transfer MYR to IDR
+# 3. Transfer MYR to IDR with Idempotency Key
 curl -X POST "http://localhost:8000/api/transfer/MYR/IDR/100" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN_HERE"
+  -H "Authorization: Bearer YOUR_TOKEN_HERE" \
+  -H "Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000" \
+  -d '{"notes": "Transfer untuk keluarga"}'
+
+# 4. If you send the same Idempotency-Key again, you'll get the same response
+curl -X POST "http://localhost:8000/api/transfer/MYR/IDR/100" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN_HERE" \
+  -H "Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000" \
+  -d '{"notes": "Transfer untuk keluarga"}'
 ```
+
+**Important:** Generate a new unique UUID for each transfer request. You can use online UUID generators or tools like:
+- JavaScript: `crypto.randomUUID()`
+- Python: `import uuid; uuid.uuid4()`
+- PHP: `Illuminate\Support\Str::uuid()`
+- Online: https://www.uuidgenerator.net/
 
 ## Security Considerations
 

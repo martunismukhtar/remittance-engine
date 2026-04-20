@@ -15,7 +15,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('user_id')->constrained('users');
             $table->string('currency', 3); // MYR / IDR
-            $table->bigInteger('balance')->default(0); // gunakan smallest unit
+            $table->decimal('balance', 20, 2)->default(0); // gunakan smallest unit
             $table->timestamp('created_at')->useCurrent();
 
             $table->unique(['user_id', 'currency']);

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\SystemWallet;
 use App\Models\Transfer;
 use App\Models\Wallet;
 use Illuminate\Http\JsonResponse;
@@ -160,31 +161,57 @@ class TransferController extends Controller
             ]);
 
             // Create Transfer record (business logic layer)
-            $transferReference = Transfer::generateReference();
             $transferId = DB::table('transfers')->insertGetId([
-                'user_id' => $user->id,
+                'sender_id' => $user->id,
+                'receiver_id' => $request->receiver_id,
                 'transaction_id' => $transactionId,
                 'from_currency' => $fromCurrency,
                 'to_currency' => $toCurrency,
-                'from_amount' => $amount,
-                'to_amount' => $toAmount,
-                'exchange_rate' => $exchangeRate,
-                'fee' => $fee,
+                'amount' => $amount,  // Store as float
+                'converted_amount' => $toAmount,  // Store as float
+                'fx_rate' => $exchangeRate,
+                'fee' => $fee,  // Store as float
                 'status' => 'pending',
-                'reference' => $transferReference,
-                'notes' => $request->input('notes'),
                 'created_at' => now(),
             ]);
+            $transferReference = $transferId;  // Use ID as reference since no reference column
+
+            // Get or create system wallets for both currencies with lock
+            $systemFromWallet = SystemWallet::where('currency', $fromCurrency)
+                ->lockForUpdate()
+                ->first();
+
+            $systemToWallet = SystemWallet::where('currency', $toCurrency)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$systemFromWallet || !$systemToWallet) {
+                DB::rollBack();
+                return response()->json([
+                    'success' => false,
+                    'message' => 'System wallets not configured for this currency pair. Please contact support.',
+                ], 500);
+            }
+
+            // Check if system has sufficient liquidity in target currency
+            if (!$systemToWallet->hasSufficientBalance($toAmount)) {
+                DB::rollBack();
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Insufficient liquidity in the system for this currency conversion. Please try again later.',
+                ], 500);
+            }
 
             // Create ledger entries (source of truth for financial movements)
 
-            // 1. Debit source wallet (amount + fee)
+            // 1. Debit source wallet (transfer amount)
             DB::table('ledger_entries')->insert([
                 'transaction_id' => $transactionId,
                 'wallet_id' => $sourceWallet->id,
                 'entry_type' => 'debit',
-                'amount' => (int) round($amount * 100), // Store as integer (cents/pips)
+                'amount' => $amount,
                 'currency' => $fromCurrency,
+                'description' => 'Transfer amount',
                 'created_at' => now(),
             ]);
 
@@ -193,48 +220,73 @@ class TransferController extends Controller
                 'transaction_id' => $transactionId,
                 'wallet_id' => $sourceWallet->id,
                 'entry_type' => 'debit',
-                'amount' => (int) round($fee * 100),
+                'amount' => $fee,
                 'currency' => $fromCurrency,
+                'description' => 'Transfer fee',
                 'created_at' => now(),
             ]);
 
-            // 3. Credit destination wallet (converted amount)
+            // 3. Credit system wallet (source currency) - liquidity bridge receives
+            DB::table('ledger_entries')->insert([
+                'transaction_id' => $transactionId,
+                'wallet_id' => $systemFromWallet->id,
+                'entry_type' => 'credit',
+                'amount' => $amount,
+                'currency' => $fromCurrency,
+                'description' => 'Liquidity inflow from user transfer',
+                'created_at' => now(),
+            ]);
+
+            // 4. Credit system wallet (fee - source currency) - revenue
+            DB::table('ledger_entries')->insert([
+                'transaction_id' => $transactionId,
+                'wallet_id' => $systemFromWallet->id,
+                'entry_type' => 'credit',
+                'amount' => $fee,
+                'currency' => $fromCurrency,
+                'description' => 'Transfer fee revenue',
+                'created_at' => now(),
+            ]);
+
+            // 5. Debit system wallet (target currency) - liquidity bridge provides
+            DB::table('ledger_entries')->insert([
+                'transaction_id' => $transactionId,
+                'wallet_id' => $systemToWallet->id,
+                'entry_type' => 'debit',
+                'amount' => $toAmount,
+                'currency' => $toCurrency,
+                'description' => 'Liquidity outflow for currency conversion',
+                'created_at' => now(),
+            ]);
+
+            // 6. Credit destination wallet (converted amount)
             DB::table('ledger_entries')->insert([
                 'transaction_id' => $transactionId,
                 'wallet_id' => $destWallet->id,
                 'entry_type' => 'credit',
-                'amount' => (int) round($toAmount * 100),
+                'amount' => $toAmount,
                 'currency' => $toCurrency,
+                'description' => 'Received currency conversion',
                 'created_at' => now(),
             ]);
 
-            // 4. Credit system wallet fee (liquidity pool)
-            $systemWallet = DB::table('system_wallets')
-                ->where('currency', $fromCurrency)
-                ->first();
+            // Update all wallet balances based on ledger entries
 
-            if ($systemWallet) {
-                DB::table('ledger_entries')->insert([
-                    'transaction_id' => $transactionId,
-                    'wallet_id' => $systemWallet->id,
-                    'entry_type' => 'credit',
-                    'amount' => (int) round($fee * 100),
-                    'currency' => $fromCurrency,
-                    'created_at' => now(),
-                ]);
-
-                // Update system wallet balance
-                DB::table('system_wallets')
-                    ->where('id', $systemWallet->id)
-                    ->increment('balance', $fee);
-            }
-
-            // Update wallet balances based on ledger entries
+            // Source wallet: debit amount + fee
             $sourceWallet->balance -= $totalDeduction;
             $sourceWallet->save();
 
+            // Destination wallet: credit converted amount
             $destWallet->balance += $toAmount;
             $destWallet->save();
+
+            // System from wallet: credit amount + fee (receives liquidity)
+            $systemFromWallet->balance += ($amount + $fee);
+            $systemFromWallet->save();
+
+            // System to wallet: debit converted amount (provides liquidity)
+            $systemToWallet->balance -= $toAmount;
+            $systemToWallet->save();
 
             // Update transaction and transfer status to completed
             DB::table('transactions')

@@ -21,11 +21,11 @@ return new class extends Migration
             $table->string('from_currency', 3);
             $table->string('to_currency', 3);
 
-            $table->bigInteger('amount'); // amount sender
-            $table->bigInteger('converted_amount'); // amount receiver
+            $table->decimal('amount', 20, 2); // amount sender
+            $table->decimal('converted_amount', 20, 2); // amount receiver
 
             $table->decimal('fx_rate', 18, 6);
-            $table->bigInteger('fee');
+            $table->decimal('fee', 20, 2);
 
             $table->string('status', 20); // pending, completed, failed
 

@@ -13,6 +13,15 @@ class CurrencyRate extends Model
     use HasFactory;
 
     /**
+     * The attributes that should be cast.
+     *
+     * @var array<string, string>
+     */
+    protected $casts = [
+        'rate_updated_at' => 'datetime',
+    ];
+
+    /**
      * Get the unique key for caching
      */
     public function getCacheKey(): string
