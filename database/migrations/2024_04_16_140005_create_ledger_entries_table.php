@@ -14,7 +14,7 @@ return new class extends Migration
         Schema::create('ledger_entries', function (Blueprint $table) {
             $table->id();
             $table->foreignId('transaction_id')->constrained('transactions');
-            $table->foreignId('wallet_id')->constrained('wallets');
+            $table->foreignId('wallet_id')->constrained('wallets')->nullable();
             $table->string('entry_type', 10); // debit / credit
             $table->bigInteger('amount');
             $table->string('currency', 3);
