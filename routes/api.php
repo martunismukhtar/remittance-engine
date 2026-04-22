@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CurrencyConversionController;
+use App\Http\Controllers\ProfileCompletionController;
 use App\Http\Controllers\TransferController;
 use App\Http\Controllers\WalletController;
 
@@ -19,6 +20,10 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/refresh', [AuthController::class, 'refresh']);
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
+
+    // Profile completion
+    Route::post('/profile/complete', [ProfileCompletionController::class, 'complete']);
+    Route::get('/profile/status', [ProfileCompletionController::class, 'status']);
 
     // Email verification resend
     Route::post('/email/verify/resend', [EmailVerificationController::class, 'resend']);
